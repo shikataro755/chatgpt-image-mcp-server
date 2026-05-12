@@ -1,0 +1,143 @@
+# chatgpt-image-mcp-server
+
+Claude Code から ChatGPT Plus サブスクリプションで画像生成するための MCP サーバーです。
+**OpenAI API キーは不要**で、月額プランの範囲内で画像生成できます。
+
+> English version: see [README_en.md](README_en.md)
+
+---
+
+## 特長
+
+- ✅ **API キー不要**：ChatGPT Plus サブスクリプションだけで動作
+- ✅ **追加課金なし**：月額プランの利用枠内で画像生成
+- ✅ **Claude Code から直接呼び出し**：会話の中で「画像を作って」だけで完結
+- ✅ **生成後の自動保存**：指定フォルダに自動で保存
+
+---
+
+## 仕組み
+
+```
+Claude Code（会話）
+    ↓
+MCP サーバー（このスクリプト）
+    ↓
+Codex CLI（ChatGPT Plus 認証済み）
+    ↓
+gpt-image-2 で画像生成
+    ↓
+~/.codex/generated_images/ に一時保存
+    ↓
+MCP サーバーが指定フォルダにコピー
+```
+
+---
+
+## 必要なもの
+
+| 項目 | 詳細 |
+|---|---|
+| OS | macOS（Windows・Linux は未検証） |
+| Node.js | v18.0.0 以上 |
+| Claude Code | Anthropic の有料プラン |
+| ChatGPT Plus | 月額サブスクリプション |
+| Codex CLI | v0.125.0 以上 |
+
+---
+
+## セットアップ手順
+
+### 1. Codex CLI のインストール
+
+```bash
+npm install -g @openai/codex@latest
+codex --version
+```
+
+### 2. ChatGPT アカウントの連携
+
+```bash
+codex auth login
+```
+
+ブラウザが開くので、ChatGPT Plus のアカウントでログインします。
+
+### 3. このスクリプトをダウンロード
+
+```bash
+# 任意のフォルダにクローン
+git clone https://github.com/shikataro755/chatgpt-image-mcp-server.git
+cd chatgpt-image-mcp-server
+```
+
+### 4. Claude Code に MCP サーバーとして登録
+
+```bash
+claude mcp add --scope user chatgpt-image \
+  node "$(pwd)/chatgpt-image-mcp-server.mjs"
+```
+
+### 5. 動作確認
+
+Claude Code を再起動して、新しい会話で:
+
+```
+/mcp
+```
+
+`chatgpt-image` が **Connected** と表示されれば成功です。
+
+---
+
+## 使い方
+
+Claude Code との会話で、普通に話しかけるだけです。
+
+**プロンプト例:**
+- 「シンプルなロゴ画像を作って。青と白を基調に」
+- 「ブログのサムネイル用に、読書している人のイラストを生成して」
+- 「ウサギのキャラクターが驚いている画像を作って」
+
+生成された画像は **`~/OneDrive/Album/AI_Generated/`** に自動保存されます。
+
+---
+
+## 保存先の変更
+
+デフォルトの保存先を変更したい場合は、ツール呼び出し時に `output_dir` を指定してください。
+
+例（Claude Code から）:
+> 「`/Users/yourname/Pictures/` に画像を保存して、夕日の風景を生成して」
+
+---
+
+## 注意点
+
+- ChatGPT Plus のサブスクリプションが必要です（無料プランでは動作しません）
+- 1 日あたりの生成枚数には ChatGPT 側の制限があります
+- macOS で動作確認済み。Windows・Linux は未検証です
+- OpenAI の利用規約に従ってご利用ください
+
+---
+
+## セキュリティ
+
+- このスクリプトに API キーや認証情報は一切含まれていません
+- 認証は Codex CLI 側で管理されます（`codex auth login` 経由）
+- 画像生成プロンプトは OpenAI のサーバーに送信されます。**個人情報・機密情報をプロンプトに含めないでください**
+- OpenAI のダッシュボードで「Improve the model for everyone」を OFF にすることを推奨します
+
+---
+
+## ライセンス
+
+MIT License - 詳細は [LICENSE](LICENSE) を参照してください。
+
+---
+
+## 参考リンク
+
+- [Claude Code 公式ドキュメント](https://docs.claude.com/claude-code)
+- [Codex CLI（OpenAI）](https://github.com/openai/codex)
+- [MCP（Model Context Protocol）仕様](https://modelcontextprotocol.io)

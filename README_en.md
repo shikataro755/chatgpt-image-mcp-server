@@ -1,0 +1,142 @@
+# chatgpt-image-mcp-server
+
+An MCP server that lets Claude Code generate images using your ChatGPT Plus subscription —
+**no OpenAI API key required**.
+
+> 日本語版: [README.md](README.md)
+
+---
+
+## Features
+
+- ✅ **No API key needed** — works with ChatGPT Plus subscription only
+- ✅ **No additional charges** — generates images within your monthly plan
+- ✅ **Call directly from Claude Code** — just say "generate an image" in a conversation
+- ✅ **Auto-save** — generated images are saved to a specified folder
+
+---
+
+## How it works
+
+```
+Claude Code (conversation)
+    ↓
+MCP server (this script)
+    ↓
+Codex CLI (authenticated as ChatGPT Plus)
+    ↓
+gpt-image-2 generates the image
+    ↓
+Temporarily stored in ~/.codex/generated_images/
+    ↓
+MCP server copies the image to the target folder
+```
+
+---
+
+## Requirements
+
+| Item | Detail |
+|---|---|
+| OS | macOS (Windows/Linux not tested) |
+| Node.js | v18.0.0 or later |
+| Claude Code | Paid Anthropic plan |
+| ChatGPT Plus | Monthly subscription |
+| Codex CLI | v0.125.0 or later |
+
+---
+
+## Setup
+
+### 1. Install Codex CLI
+
+```bash
+npm install -g @openai/codex@latest
+codex --version
+```
+
+### 2. Authenticate with ChatGPT
+
+```bash
+codex auth login
+```
+
+A browser will open. Sign in with your ChatGPT Plus account.
+
+### 3. Clone this repository
+
+```bash
+git clone https://github.com/shikataro755/chatgpt-image-mcp-server.git
+cd chatgpt-image-mcp-server
+```
+
+### 4. Register the MCP server with Claude Code
+
+```bash
+claude mcp add --scope user chatgpt-image \
+  node "$(pwd)/chatgpt-image-mcp-server.mjs"
+```
+
+### 5. Verify
+
+Restart Claude Code and run:
+
+```
+/mcp
+```
+
+You should see `chatgpt-image` listed as **Connected**.
+
+---
+
+## Usage
+
+Just ask Claude Code in a normal conversation.
+
+**Prompt examples:**
+- "Generate a simple logo image in blue and white"
+- "Create a thumbnail illustration of a person reading a book"
+- "Generate an image of a surprised rabbit character"
+
+Generated images are saved to **`~/OneDrive/Album/AI_Generated/`** by default.
+
+---
+
+## Custom output directory
+
+To save to a different folder, specify `output_dir` when calling the tool.
+
+Example (in Claude Code):
+> "Save the image to `/Users/yourname/Pictures/` and generate a sunset landscape"
+
+---
+
+## Notes
+
+- Requires an active ChatGPT Plus subscription (free plan doesn't work)
+- ChatGPT-side daily generation limits apply
+- Tested on macOS. Windows/Linux are untested
+- Use in accordance with OpenAI's terms of service
+
+---
+
+## Security
+
+- No API keys or credentials are embedded in this script
+- Authentication is managed by Codex CLI (via `codex auth login`)
+- Prompts are sent to OpenAI's servers. **Never include personal or confidential information in prompts**
+- Recommended: turn off "Improve the model for everyone" in your OpenAI dashboard
+
+---
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
+
+---
+
+## References
+
+- [Claude Code official docs](https://docs.claude.com/claude-code)
+- [Codex CLI (OpenAI)](https://github.com/openai/codex)
+- [Model Context Protocol spec](https://modelcontextprotocol.io)
