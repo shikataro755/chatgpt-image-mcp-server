@@ -101,14 +101,36 @@ Claude Code との会話で、普通に話しかけるだけです。
 
 生成された画像は **`~/OneDrive/Album/AI_Generated/`** に自動保存されます。
 
+> ⚠️ **OneDrive は必須ではありません。** これは作者の環境に合わせたデフォルト値で、スクリプト内にそのままのパスとして書かれています。OneDrive を使っていない環境でも、単なるローカルフォルダとして `~/OneDrive/Album/AI_Generated/` が作成され、画像はそこに保存されます（同期はされません）。「画像が同期されない」「保存先がわかりにくい」という場合は、下記の方法で保存先を変更してください。
+
 ---
 
 ## 保存先の変更
 
-デフォルトの保存先を変更したい場合は、ツール呼び出し時に `output_dir` を指定してください。
+デフォルトの保存先を変更する方法は2つあります。
+
+**方法1：呼び出し時に毎回指定する**
+
+ツール呼び出し時に `output_dir` を指定してください。
 
 例（Claude Code から）:
 > 「`/Users/yourname/Pictures/` に画像を保存して、夕日の風景を生成して」
+
+**方法2：デフォルト値を自分の環境に合わせて書き換える**
+
+`chatgpt-image-mcp-server.mjs` 内の以下の行を、お好きな保存先に変更してください（クローンした自分のコピーを編集するだけで、公開元には影響しません）。
+
+```js
+const DEFAULT_OUTPUT_DIR = join(HOME, 'OneDrive/Album/AI_Generated');
+```
+
+例えば `~/Pictures/AI_Generated` にしたい場合：
+
+```js
+const DEFAULT_OUTPUT_DIR = join(HOME, 'Pictures/AI_Generated');
+```
+
+編集後は `claude mcp remove chatgpt-image -s user` → 再度 `claude mcp add` で登録し直してください。
 
 ---
 

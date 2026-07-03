@@ -100,14 +100,36 @@ Just ask Claude Code in a normal conversation.
 
 Generated images are saved to **`~/OneDrive/Album/AI_Generated/`** by default.
 
+> ⚠️ **OneDrive is not required.** This is just the author's personal default path, hardcoded into the script. Even without OneDrive installed, `~/OneDrive/Album/AI_Generated/` will simply be created as a plain local folder and images will be saved there (no syncing happens). If this is confusing or you don't have OneDrive, change the output location using one of the methods below.
+
 ---
 
 ## Custom output directory
 
-To save to a different folder, specify `output_dir` when calling the tool.
+There are two ways to change the default output location.
+
+**Option 1: Specify it per call**
+
+Specify `output_dir` when calling the tool.
 
 Example (in Claude Code):
 > "Save the image to `/Users/yourname/Pictures/` and generate a sunset landscape"
+
+**Option 2: Change the default in your own copy**
+
+Edit the following line in `chatgpt-image-mcp-server.mjs` to point to your preferred folder (this only affects your local clone, not the published repo):
+
+```js
+const DEFAULT_OUTPUT_DIR = join(HOME, 'OneDrive/Album/AI_Generated');
+```
+
+For example, to use `~/Pictures/AI_Generated`:
+
+```js
+const DEFAULT_OUTPUT_DIR = join(HOME, 'Pictures/AI_Generated');
+```
+
+After editing, re-register the MCP server: `claude mcp remove chatgpt-image -s user`, then run `claude mcp add` again.
 
 ---
 
