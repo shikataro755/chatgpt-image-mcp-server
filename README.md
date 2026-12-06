@@ -116,6 +116,18 @@ Claude Code との会話で、普通に話しかけるだけです。
 例（Claude Code から）:
 > 「`/Users/yourname/Pictures/` に画像を保存して、夕日の風景を生成して」
 
+`output_dir` に指定できるのは、次の場所の下だけです（v1.1.0〜。リンクをたどった先で判定します）。
+
+- デフォルトの保存先
+- `~/Pictures`
+- 一時フォルダ（`/tmp` など）
+
+ほかの場所に保存したいときは、MCP サーバーの登録時に環境変数 `CHATGPT_IMAGE_ALLOWED_DIRS` で許可するフォルダを指定します（絶対パス。複数あるときは `:` で区切る）。指定すると、`~/Pictures` と一時フォルダの代わりに、指定したフォルダが許可されます。
+
+```bash
+claude mcp add chatgpt-image -s user -e CHATGPT_IMAGE_ALLOWED_DIRS="$HOME/Pictures:$HOME/Documents/images" -- node /path/to/chatgpt-image-mcp-server.mjs
+```
+
 **方法2：デフォルト値を自分の環境に合わせて書き換える**
 
 `chatgpt-image-mcp-server.mjs` 内の以下の行を、お好きな保存先に変更してください（クローンした自分のコピーを編集するだけで、公開元には影響しません）。
@@ -149,6 +161,17 @@ const DEFAULT_OUTPUT_DIR = join(HOME, 'Pictures/AI_Generated');
 - 認証は Codex CLI 側で管理されます（`codex auth login` 経由）
 - 画像生成プロンプトは OpenAI のサーバーに送信されます。**個人情報・機密情報をプロンプトに含めないでください**
 - OpenAI のダッシュボードで「Improve the model for everyone」を OFF にすることを推奨します
+- Codex CLI は**読み取り専用のサンドボックス・承認なし**（`--sandbox read-only`、`approval_policy="never"`）で起動します。`~/.codex/config.toml` の設定には左右されません（v1.1.0〜）
+- 保存先は許可したフォルダの下に限られます（上の「保存先の変更」を参照）。相対パスや、リンクで許可外へ抜けるパスは断ります
+- その回の Codex セッションが作った画像だけを保存します。Codex が失敗・時間切れになったときは保存しません。既存のファイルは上書きしません
+
+## テスト
+
+```bash
+npm test
+```
+
+Codex CLI の代わりに偽のコマンドを使うので、ChatGPT の利用枠は消費しません。
 
 ---
 

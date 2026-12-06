@@ -4,80 +4,167 @@
 
 import { createInterface } from 'readline';
 import { spawn } from 'child_process';
-import { existsSync, readdirSync, copyFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
-import { homedir } from 'os';
+import {
+  existsSync, readdirSync, copyFileSync, mkdirSync, lstatSync, realpathSync, constants,
+} from 'fs';
+import { join, resolve, dirname, isAbsolute, extname, sep, delimiter } from 'path';
+import { homedir, tmpdir } from 'os';
 
 const HOME = homedir();
 const CODEX_HOME = process.env.CODEX_HOME || join(HOME, '.codex');
 const GENERATED_IMAGES_DIR = join(CODEX_HOME, 'generated_images');
 const DEFAULT_OUTPUT_DIR = join(HOME, 'OneDrive/Album/AI_Generated');
+const TIMEOUT_MS = 180000;
+const MAX_LOG_CHARS = 20000;
+
+// Directories images may be saved under (checked after resolving symlinks).
+// Override with CHATGPT_IMAGE_ALLOWED_DIRS (absolute paths separated by ":" on macOS/Linux, ";" on Windows).
+// The default output directory is always allowed.
+const EXTRA_ALLOWED = (process.env.CHATGPT_IMAGE_ALLOWED_DIRS || '')
+  .split(delimiter)
+  .map((p) => p.trim())
+  .filter((p) => p && isAbsolute(p));
+const ALLOWED_ROOTS = [
+  DEFAULT_OUTPUT_DIR,
+  ...(EXTRA_ALLOWED.length ? EXTRA_ALLOWED : [join(HOME, 'Pictures'), tmpdir(), '/tmp']),
+];
 
 function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
 
-function getAllImagePaths() {
-  const paths = new Set();
-  if (!existsSync(GENERATED_IMAGES_DIR)) return paths;
-  for (const sessionDir of readdirSync(GENERATED_IMAGES_DIR)) {
-    const sessionPath = join(GENERATED_IMAGES_DIR, sessionDir);
-    try {
-      for (const file of readdirSync(sessionPath)) {
-        if (/\.(png|webp|jpg|jpeg)$/i.test(file)) {
-          paths.add(join(sessionPath, file));
-        }
-      }
-    } catch { /* skip unreadable dirs */ }
+function realOrSelf(p) {
+  try { return realpathSync(p); } catch { return p; }
+}
+
+function isInside(child, root) {
+  return child === root || child.startsWith(root.endsWith(sep) ? root : root + sep);
+}
+
+// Decide where to save. Relative paths and anything outside the allowed directories are
+// rejected before any directory is created.
+function resolveOutputDir(outputDir) {
+  const requested = outputDir || DEFAULT_OUTPUT_DIR;
+  if (typeof requested !== 'string' || !isAbsolute(requested)) {
+    throw new Error('output_dir must be an absolute path');
   }
-  return paths;
+  const target = resolve(requested);
+  // For a directory that does not exist yet, resolve the nearest existing parent first
+  let existing = target;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  const real = join(realpathSync(existing), target.slice(existing.length));
+  const roots = ALLOWED_ROOTS.map(realOrSelf);
+  if (!roots.some((root) => isInside(real, root))) {
+    throw new Error(
+      'output_dir is not allowed. Allowed directories: ' + roots.join(', ') +
+      ' (set CHATGPT_IMAGE_ALLOWED_DIRS to change this)'
+    );
+  }
+  return real;
+}
+
+// Only look at images created by this request's Codex session, so an image from another
+// session is never picked up by mistake.
+function findSessionImage(threadId) {
+  const sessionPath = join(GENERATED_IMAGES_DIR, threadId);
+  let newest = null;
+  let files = [];
+  try { files = readdirSync(sessionPath); } catch { return null; }
+  for (const file of files) {
+    if (!/\.(png|webp|jpg|jpeg)$/i.test(file)) continue;
+    const full = join(sessionPath, file);
+    let st;
+    try { st = lstatSync(full); } catch { continue; }
+    if (!st.isFile()) continue; // skip symlinks and directories
+    if (!newest || st.mtimeMs > newest.mtimeMs) newest = { path: full, mtimeMs: st.mtimeMs };
+  }
+  return newest ? newest.path : null;
 }
 
 function generateImage(prompt, outputDir) {
-  const targetDir = outputDir || DEFAULT_OUTPUT_DIR;
-  mkdirSync(targetDir, { recursive: true });
-
-  const before = getAllImagePaths();
+  if (typeof prompt !== 'string' || !prompt.trim()) {
+    return Promise.reject(new Error('prompt must be a non-empty string'));
+  }
+  let targetDir;
+  try { targetDir = resolveOutputDir(outputDir); } catch (err) { return Promise.reject(err); }
 
   const codexPrompt =
     `Use the imagegen skill. Generate a raster image: ${prompt}. ` +
     `The image is for preview only — do not attempt to copy it anywhere.`;
 
-  return new Promise((resolve, reject) => {
+  return new Promise((resolvePromise, reject) => {
+    // Pin the permissions here instead of relying on ~/.codex/config.toml:
+    //   read-only sandbox: commands run by Codex cannot write files
+    //   approval never:    anything that would need approval simply fails
     const proc = spawn(
       'codex',
-      ['exec', '--skip-git-repo-check', '--enable', 'image_generation', '-C', '/tmp', codexPrompt],
+      [
+        'exec', '--skip-git-repo-check', '--enable', 'image_generation',
+        '--sandbox', 'read-only', '-c', 'approval_policy="never"',
+        '--json', '-C', '/tmp', codexPrompt,
+      ],
       { stdio: ['ignore', 'pipe', 'pipe'] }
     );
 
-    let output = '';
-    proc.stdout.on('data', (d) => { output += d.toString(); });
-    proc.stderr.on('data', (d) => { output += d.toString(); });
+    let threadId = null;
+    let pending = '';
+    let log = '';
+    let timedOut = false;
+    let settled = false;
+    const fail = (message) => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(message));
+    };
+    const keep = (text) => { log = (log + text).slice(-MAX_LOG_CHARS); };
+
+    proc.stdout.on('data', (d) => {
+      pending += d.toString();
+      let nl;
+      while ((nl = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0, nl);
+        pending = pending.slice(nl + 1);
+        try {
+          const ev = JSON.parse(line);
+          if (ev.type === 'thread.started' && /^[0-9a-f-]{36}$/.test(ev.thread_id || '')) {
+            threadId = ev.thread_id;
+          }
+        } catch { keep(line + '\n'); }
+      }
+      if (pending.length > MAX_LOG_CHARS) pending = pending.slice(-MAX_LOG_CHARS);
+    });
+    proc.stderr.on('data', (d) => { keep(d.toString()); });
 
     const timer = setTimeout(() => {
+      timedOut = true;
       proc.kill();
-      reject(new Error('Image generation timed out after 3 minutes'));
-    }, 180000);
+    }, TIMEOUT_MS);
 
-    proc.on('close', () => {
+    proc.on('close', (code) => {
       clearTimeout(timer);
-      const after = getAllImagePaths();
-      const newImages = [...after].filter((p) => !before.has(p));
+      const tail = log.trim().slice(-500);
+      if (timedOut) return fail('Image generation timed out after 3 minutes');
+      if (code !== 0) return fail(`Image generation failed (codex exited with code ${code})\n${tail}`);
+      if (!threadId) return fail('Image generation failed (could not identify the Codex session)');
 
-      if (newImages.length === 0) {
-        reject(new Error(`Image generation failed.\n\nOutput:\n${output}`));
-        return;
+      const source = findSessionImage(threadId);
+      if (!source) return fail(`Image generation failed (no image was produced)\n${tail}`);
+
+      try {
+        mkdirSync(targetDir, { recursive: true });
+        const ext = extname(source).toLowerCase() || '.png';
+        const outputPath = join(targetDir, `ai_image_${Date.now()}${ext}`);
+        copyFileSync(source, outputPath, constants.COPYFILE_EXCL); // never overwrite an existing file
+        settled = true;
+        resolvePromise({ path: outputPath, source });
+      } catch (err) {
+        fail(`Failed to save the image: ${err.message}`);
       }
-
-      const timestamp = Date.now();
-      const outputPath = join(targetDir, `ai_image_${timestamp}.png`);
-      copyFileSync(newImages[0], outputPath);
-      resolve({ path: outputPath, source: newImages[0], codexOutput: output });
     });
 
     proc.on('error', (err) => {
       clearTimeout(timer);
-      reject(err);
+      fail(`Could not start codex: ${err.message}`);
     });
   });
 }
@@ -97,7 +184,7 @@ const TOOLS = [
         },
         output_dir: {
           type: 'string',
-          description: '保存先ディレクトリの絶対パス（省略時は ~/OneDrive/Album/AI_Generated/）',
+          description: '保存先ディレクトリの絶対パス（省略時は ~/OneDrive/Album/AI_Generated/）。既定の保存先・~/Pictures・一時フォルダの下だけ指定できます（環境変数 CHATGPT_IMAGE_ALLOWED_DIRS で変更可）',
         },
       },
       required: ['prompt'],
@@ -124,7 +211,7 @@ rl.on('line', async (line) => {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'chatgpt-image', version: '1.0.0' },
+          serverInfo: { name: 'chatgpt-image', version: '1.1.0' },
         },
       });
     } else if (method === 'tools/list') {
